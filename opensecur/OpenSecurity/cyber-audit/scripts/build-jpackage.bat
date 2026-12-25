@@ -121,6 +121,15 @@ if /I "%PKG_TYPE%"=="app-image" (
     exit /b 0
 )
 
+where candle.exe >nul 2>nul
+if not errorlevel 1 goto :wix_ready
+where wix.exe >nul 2>nul
+if not errorlevel 1 goto :wix_ready
+if defined WIX if exist "%WIX%bin\candle.exe" set "PATH=%WIX%bin;%PATH%"
+if exist "C:\Program Files (x86)\WiX Toolset v3.14\bin\candle.exe" set "PATH=C:\Program Files (x86)\WiX Toolset v3.14\bin;%PATH%"
+if exist "C:\Program Files (x86)\WiX Toolset v3.11\bin\candle.exe" set "PATH=C:\Program Files (x86)\WiX Toolset v3.11\bin;%PATH%"
+:wix_ready
+
 echo [5/5] Packaging Windows '%PKG_TYPE%' installer from signed app-image...
 jpackage ^
   --type %PKG_TYPE% ^
@@ -136,22 +145,23 @@ jpackage ^
   --win-shortcut
 if errorlevel 1 (popd & exit /b 1)
 
-if "%BUILD_MSI%"=="1" if /I not "%PKG_TYPE%"=="msi" (
-    echo [5b/5] Packaging optional Windows MSI installer from signed app-image...
-    jpackage ^
-      --type msi ^
-      --name "%APP_DISPLAY_NAME%" ^
-      --app-version %APP_VERSION% ^
-      --vendor "AuditCraft" ^
-      --description "Cross-platform endpoint cyber-hygiene auditor (CIS v8 / DGSSI)" ^
-      --app-image "%APP_IMAGE_DIR%" ^
-      --dest "%OUTPUT_DIR%" ^
-      --win-upgrade-uuid %WIN_UPGRADE_UUID% ^
-      --win-dir-chooser ^
-      --win-menu ^
-      --win-shortcut
-    if errorlevel 1 (popd & exit /b 1)
-)
+if not "%BUILD_MSI%"=="1" goto :after_msi
+if /I "%PKG_TYPE%"=="msi" goto :after_msi
+echo [5b/5] Packaging optional Windows MSI installer from signed app-image...
+jpackage ^
+  --type msi ^
+  --name "%APP_DISPLAY_NAME%" ^
+  --app-version %APP_VERSION% ^
+  --vendor "AuditCraft" ^
+  --description "Cross-platform endpoint cyber-hygiene auditor (CIS v8 / DGSSI)" ^
+  --app-image "%APP_IMAGE_DIR%" ^
+  --dest "%OUTPUT_DIR%" ^
+  --win-upgrade-uuid %WIN_UPGRADE_UUID% ^
+  --win-dir-chooser ^
+  --win-menu ^
+  --win-shortcut
+if errorlevel 1 (popd & exit /b 1)
+:after_msi
 
 call :sign_glob "%OUTPUT_DIR%\*.exe"
 if errorlevel 1 (popd & exit /b 1)
