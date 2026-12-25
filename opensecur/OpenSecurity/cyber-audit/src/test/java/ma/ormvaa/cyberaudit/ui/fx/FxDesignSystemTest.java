@@ -36,7 +36,7 @@ class FxDesignSystemTest {
 
     @Test
     void vectorIconsAndAnsiSanitizerWorkWithoutActiveStage() {
-        for (String name : new String[]{"shield", "terminal", "history", "network", "play", "search", "globe", "sun", "moon", "export", "sparkles", "copy", "check"}) {
+        for (String name : new String[]{"shield", "terminal", "history", "network", "play", "search", "globe", "sun", "moon", "export", "sparkles", "copy", "check", "key"}) {
             assertNotNull(FxIcons.icon(name, 16), "Missing FX icon: " + name);
         }
         assertEquals("clean text", CommandHubView.stripAnsi("\u001B[31mclean text\u001B[0m"));

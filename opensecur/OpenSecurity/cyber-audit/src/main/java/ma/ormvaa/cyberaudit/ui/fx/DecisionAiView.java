@@ -51,6 +51,7 @@ public final class DecisionAiView implements FxView {
     private final Label strategyLbl = FxKit.label("", "subtitle");
     private final ComboBox<String> modeCombo = new ComboBox<>();
     private final ComboBox<String> strategyCombo = new ComboBox<>();
+    private final Button apiKeyBtn = new Button("", FxIcons.icon("key", 13));
     private final Button copyBtn = new Button("", FxIcons.icon("copy", 13));
     private final Button analyzeBtn = FxKit.primaryButton("", FxIcons.icon("sparkles", 14));
     private final ProgressBar busyBar = new ProgressBar(ProgressBar.INDETERMINATE_PROGRESS);
@@ -78,6 +79,7 @@ public final class DecisionAiView implements FxView {
     private void buildUi() {
         VBox titleBox = new VBox(2, title, subtitle);
 
+        apiKeyBtn.setOnAction(_ -> GeminiApiKeyDialog.show(state, service, () -> status.setText(I18n.get("ai.key.saved"))));
         copyBtn.setOnAction(_ -> {
             if (!lastPlainText.isBlank()) {
                 FxKit.copyToClipboard(lastPlainText);
@@ -86,7 +88,7 @@ public final class DecisionAiView implements FxView {
         });
         analyzeBtn.setOnAction(_ -> runAnalysis());
 
-        HBox controls = new HBox(8, modeLbl, modeCombo, strategyLbl, strategyCombo, copyBtn, analyzeBtn);
+        HBox controls = new HBox(8, modeLbl, modeCombo, strategyLbl, strategyCombo, apiKeyBtn, copyBtn, analyzeBtn);
         controls.setAlignment(Pos.CENTER_RIGHT);
 
         HBox header = new HBox(12, titleBox, FxKit.spacer(), controls);
@@ -382,6 +384,7 @@ public final class DecisionAiView implements FxView {
         subtitle.setText(I18n.get("ai.subtitle"));
         modeLbl.setText(I18n.get("ai.mode_label"));
         strategyLbl.setText(I18n.get("ai.strategy_label"));
+        apiKeyBtn.setText(I18n.get("ai.key.btn"));
         copyBtn.setText(I18n.get("btn.copy"));
         analyzeBtn.setText(busy ? I18n.get("ai.analyzing") : I18n.get("ai.analyze"));
         askHeaderLbl.setText(I18n.get("ai.ask.header"));

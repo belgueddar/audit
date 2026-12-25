@@ -31,7 +31,8 @@ public final class FxIcons {
             Map.entry("copy", "M9 9h11v11H9z M5 15H4V4h11v1"),
             Map.entry("check", "M20 6L9 17l-5-5"),
             Map.entry("eye_shield", "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M12 9a3 3 0 1 0 .001 0z"),
-            Map.entry("link", "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"));
+            Map.entry("link", "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"),
+            Map.entry("key", "M7.5 11a4.5 4.5 0 1 0 .001 0z M11.5 13.5L21 4 M17 8l3 3 M14.5 10.5l2.5 2.5"));
 
     private FxIcons() {
     }
