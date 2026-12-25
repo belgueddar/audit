@@ -52,6 +52,11 @@ cp -a "${INPUT_DIR}/." "${JPACKAGE_INPUT_STAGE}/"
 if [[ -d "${JPACKAGE_INPUT_STAGE}/lib" ]]; then
   find "${JPACKAGE_INPUT_STAGE}/lib" -maxdepth 1 -type f -name 'javafx-*.jar' -delete
 fi
+if [[ -f "${ROOT_DIR}/scripts/python/opencyber_decision_host.py" ]]; then
+  mkdir -p "${JPACKAGE_INPUT_STAGE}/scripts/python"
+  cp "${ROOT_DIR}/scripts/python/opencyber_decision_host.py" "${JPACKAGE_INPUT_STAGE}/scripts/python/opencyber_decision_host.py"
+  chmod 0755 "${JPACKAGE_INPUT_STAGE}/scripts/python/opencyber_decision_host.py"
+fi
 
 STRIP_FLAG="--strip-java-debug-attributes"
 if command -v objcopy >/dev/null 2>&1; then

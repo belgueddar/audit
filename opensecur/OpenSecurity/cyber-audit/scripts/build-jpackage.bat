@@ -74,6 +74,10 @@ if not exist "%JMODS_CACHE%\javafx.controls.jmod" (
 )
 xcopy /e /i /y "%INPUT_DIR%" "%JPACKAGE_INPUT_STAGE%" >nul
 del /q "%JPACKAGE_INPUT_STAGE%\lib\javafx-*.jar" 2>nul
+if exist "%ROOT_DIR%\scripts\python\opencyber_decision_host.py" (
+  mkdir "%JPACKAGE_INPUT_STAGE%\scripts\python" >nul 2>nul
+  copy /y "%ROOT_DIR%\scripts\python\opencyber_decision_host.py" "%JPACKAGE_INPUT_STAGE%\scripts\python\opencyber_decision_host.py" >nul
+)
 
 jlink ^
   --module-path "%JAVA_HOME%\jmods;%JMODS_CACHE%" ^

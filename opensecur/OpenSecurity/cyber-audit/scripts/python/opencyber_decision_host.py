@@ -296,6 +296,56 @@ def _decrypt_windows_dpapi(ciphertext, *, is_hex=False, text_encoding="utf-8"):
         ctypes.memset(buf, 0, len(raw))
 
 
+def _encrypt_windows_dpapi(plaintext):
+    """Encrypts a UTF-8 secret for CurrentUser via Windows DPAPI (crypt32.dll) and returns base64."""
+    if os.name != "nt":
+        raise OSError("Windows DPAPI is only available on Windows.")
+    from ctypes import wintypes
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    raw = plaintext.encode("utf-8")
+    if not raw:
+        raise ValueError("Cannot encrypt an empty secret.")
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    in_blob = DATA_BLOB(len(raw), buf)
+    out_blob = DATA_BLOB()
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt32.CryptProtectData.argtypes = [
+        ctypes.POINTER(DATA_BLOB),
+        wintypes.LPCWSTR,
+        ctypes.POINTER(DATA_BLOB),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(DATA_BLOB),
+    ]
+    crypt32.CryptProtectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel32.LocalFree.restype = wintypes.HLOCAL
+
+    cryptprotect_ui_forbidden = 0x1
+    try:
+        if not crypt32.CryptProtectData(
+            ctypes.byref(in_blob), "AuditCraft Gemini API Key", None, None, None,
+            cryptprotect_ui_forbidden, ctypes.byref(out_blob)
+        ):
+            raise OSError("DPAPI CryptProtectData failed")
+        try:
+            encrypted = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return base64.b64encode(encrypted).decode("ascii")
+        finally:
+            if out_blob.pbData:
+                if out_blob.cbData:
+                    ctypes.memset(out_blob.pbData, 0, out_blob.cbData)
+                kernel32.LocalFree(ctypes.cast(out_blob.pbData, wintypes.HLOCAL))
+    finally:
+        ctypes.memset(buf, 0, len(raw))
+
+
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 
 
@@ -1532,7 +1582,132 @@ def decide_multimodal_asset(asset):
     }
 
 
-def handle_request(request):
+def _write_config_dict(data):
+    cfg_path = default_config_path()
+    if os.name == "nt":
+        if _is_unsafe_windows_config_path(cfg_path):
+            raise ValueError("Refusing to write to unsafe Windows config path.")
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        if cfg_path.is_symlink():
+            raise ValueError("Refusing to write config through a symbolic link.")
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(cfg_path.parent, 0o700)
+        except OSError:
+            pass
+
+    payload = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(payload) > MAX_CONFIG_BYTES:
+        raise ValueError("Configuration exceeds maximum allowed size.")
+
+    tmp_path = cfg_path.parent / f".{cfg_path.name}.{os.getpid()}.tmp"
+    fd = None
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp_path, flags, 0o600)
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
+        os.write(fd, payload)
+        os.fsync(fd)
+        os.close(fd)
+        fd = None
+        os.replace(tmp_path, cfg_path)
+        if os.name != "nt":
+            os.chmod(cfg_path, 0o600)
+    except Exception:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def get_config_status():
+    data = _read_config_dict()
+    api_key, model, disabled, key_from_config = _extract_gemini_settings_from_data(data)
+    try:
+        decision_model = _load_decision_model_name(data)
+    except ValueError:
+        decision_model = DEFAULT_DECISION_MODEL
+
+    if key_from_config:
+        has_dpapi = bool(_clean_str(data.get("geminiApiKeyDpapi")) or _clean_str(data.get("geminiApiKeyDpapiHex")))
+        storage = "dpapi" if (os.name == "nt" and has_dpapi) else "file"
+    elif api_key:
+        storage = "env"
+    else:
+        storage = "none"
+
+    return {
+        "configured": bool(api_key) and not disabled,
+        "disabled": bool(disabled),
+        "storage": storage,
+        "configPath": str(default_config_path()),
+        "geminiModel": model,
+        "decisionModel": decision_model,
+    }
+
+
+def save_api_key_config(api_key, gemini_model="", decision_model=""):
+    data = _read_config_dict()
+    _, _, disabled, _ = _extract_gemini_settings_from_data(data)
+    if disabled:
+        raise ValueError("AI decision monitoring is disabled by local policy.")
+
+    cleaned_key = _clean_str(api_key)
+    if not cleaned_key or len(cleaned_key) < 10 or len(cleaned_key) > 256:
+        raise ValueError("Please enter a valid Gemini API key (10-256 characters).")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned_key):
+        raise ValueError("Gemini API key must not contain spaces or control characters.")
+
+    cleaned_model = _clean_str(gemini_model)
+    if cleaned_model:
+        if not MODEL_NAME.fullmatch(cleaned_model):
+            raise ValueError("Invalid Gemini model name.")
+        data["geminiModel"] = cleaned_model
+    elif not _clean_str(data.get("geminiModel")):
+        data["geminiModel"] = DEFAULT_MODEL
+
+    cleaned_decision = _clean_str(decision_model)
+    if cleaned_decision:
+        if not MODEL_NAME.fullmatch(cleaned_decision):
+            raise ValueError("Invalid Gemini Decision model name.")
+        data["geminiDecisionModel"] = cleaned_decision
+    elif not _clean_str(data.get("geminiDecisionModel")):
+        data["geminiDecisionModel"] = DEFAULT_DECISION_MODEL
+
+    if os.name == "nt":
+        data["geminiApiKeyDpapi"] = _encrypt_windows_dpapi(cleaned_key)
+        data.pop("geminiApiKey", None)
+        data.pop("geminiApiKeyDpapiHex", None)
+    else:
+        data["geminiApiKey"] = cleaned_key
+        data.pop("geminiApiKeyDpapi", None)
+        data.pop("geminiApiKeyDpapiHex", None)
+
+    _write_config_dict(data)
+    return get_config_status()
+
+
+def clear_api_key_config():
+    cfg_path = default_config_path()
+    data = _read_config_dict()
+    if data or cfg_path.exists():
+        data.pop("geminiApiKey", None)
+        data.pop("geminiApiKeyDpapi", None)
+        data.pop("geminiApiKeyDpapiHex", None)
+        _write_config_dict(data)
+    return get_config_status()
+
+
+def handle_request(request, desktop_pipe=False):
     if not isinstance(request, dict):
         return failure("UNKNOWN", "Request must be a JSON object.")
     action = _clean_str(request.get("action")).upper()
@@ -1547,6 +1722,38 @@ def handle_request(request):
             "disabled": disabled,
             "geminiConfigured": bool(api_key) and not disabled,
         })
+    if action == "GET_CONFIG_STATUS":
+        if not desktop_pipe:
+            return failure(action, "Action is restricted to the AuditCraft desktop application.")
+        try:
+            return success(action, get_config_status())
+        except (ValueError, OSError) as exc:
+            return failure(action, str(exc))
+    if action == "SET_API_KEY":
+        if not desktop_pipe:
+            return failure(action, "Action is restricted to the AuditCraft desktop application.")
+        try:
+            status = save_api_key_config(
+                request.get("apiKey"),
+                request.get("geminiModel", ""),
+                request.get("decisionModel", ""),
+            )
+            return success(action, status)
+        except (ValueError, OSError) as exc:
+            return failure(action, str(exc))
+        except Exception as exc:
+            print(f"OpenCyber Decision host config save error: {type(exc).__name__}", file=sys.stderr)
+            return failure(action, "Unexpected error while saving API key.")
+    if action == "CLEAR_API_KEY":
+        if not desktop_pipe:
+            return failure(action, "Action is restricted to the AuditCraft desktop application.")
+        try:
+            return success(action, clear_api_key_config())
+        except (ValueError, OSError) as exc:
+            return failure(action, str(exc))
+        except Exception as exc:
+            print(f"OpenCyber Decision host config clear error: {type(exc).__name__}", file=sys.stderr)
+            return failure(action, "Unexpected error while clearing API key.")
     if action == "ANALYZE_SCREENSHOT":
         try:
             assessment = analyze_screenshot(
@@ -1649,7 +1856,7 @@ def main():
         except (UnicodeDecodeError, json.JSONDecodeError):
             response = failure("UNKNOWN", "Malformed JSON request.")
         else:
-            response = handle_request(request)
+            response = handle_request(request, desktop_pipe=desktop_pipe)
         try:
             write_frame(sys.stdout.buffer, response)
         except BrokenPipeError:

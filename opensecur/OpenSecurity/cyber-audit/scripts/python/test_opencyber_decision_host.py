@@ -3,9 +3,11 @@ import io
 import json
 import os
 import ssl
+import stat
 import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 
 import opencyber_decision_host as host
@@ -768,6 +770,55 @@ class DecisionHostTest(unittest.TestCase):
         self.assertEqual(audio_resp["payload"]["modality"], "AUDIO")
         self.assertEqual(audio_resp["payload"]["verdict"], "social_engineering_vishing")
         self.assertTrue(audio_resp["payload"]["criticalAlert"])
+
+    def test_desktop_api_key_config_save_status_clear_and_restriction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "opencyber" / "decision.json"
+            with patch.dict(os.environ, {
+                host.CONFIG_PATH_ENV: str(cfg_path),
+                host.API_KEY_ENV: "",
+                host.DISABLED_ENV: "",
+            }, clear=False):
+                # Chrome Native Messaging (desktop_pipe=False) must never read/write API key config
+                denied_get = host.handle_request({"action": "GET_CONFIG_STATUS"}, desktop_pipe=False)
+                self.assertFalse(denied_get["ok"])
+                denied_set = host.handle_request({"action": "SET_API_KEY", "apiKey": "AIzaSyTestKey1234567890"}, desktop_pipe=False)
+                self.assertFalse(denied_set["ok"])
+                denied_clear = host.handle_request({"action": "CLEAR_API_KEY"}, desktop_pipe=False)
+                self.assertFalse(denied_clear["ok"])
+                self.assertFalse(cfg_path.exists())
+
+                # Desktop pipe can query status, save key, verify PING, and clear key
+                initial = host.handle_request({"action": "GET_CONFIG_STATUS"}, desktop_pipe=True)
+                self.assertTrue(initial["ok"], initial)
+                self.assertFalse(initial["payload"]["configured"])
+                self.assertEqual(initial["payload"]["storage"], "none")
+
+                saved = host.handle_request({
+                    "action": "SET_API_KEY",
+                    "apiKey": "AIzaSyTestKey1234567890",
+                    "geminiModel": "gemini-3.5-flash-lite",
+                    "decisionModel": "gemini-decision-2",
+                }, desktop_pipe=True)
+                self.assertTrue(saved["ok"], saved)
+                self.assertTrue(saved["payload"]["configured"])
+                self.assertNotIn("AIzaSyTestKey1234567890", json.dumps(saved))
+                self.assertTrue(cfg_path.exists())
+                if os.name != "nt":
+                    self.assertEqual(stat.S_IMODE(cfg_path.stat().st_mode), 0o600)
+                else:
+                    raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    self.assertIn("geminiApiKeyDpapi", raw_cfg)
+                    self.assertNotIn("geminiApiKey", raw_cfg)
+
+                ping = host.handle_request({"action": "PING"}, desktop_pipe=True)
+                self.assertTrue(ping["ok"])
+                self.assertTrue(ping["payload"]["geminiConfigured"])
+
+                cleared = host.handle_request({"action": "CLEAR_API_KEY"}, desktop_pipe=True)
+                self.assertTrue(cleared["ok"], cleared)
+                self.assertFalse(cleared["payload"]["configured"])
+                self.assertEqual(cleared["payload"]["storage"], "none")
 
 
 if __name__ == "__main__":

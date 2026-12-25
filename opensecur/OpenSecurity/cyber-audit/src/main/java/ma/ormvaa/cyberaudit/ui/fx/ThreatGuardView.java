@@ -84,6 +84,7 @@ public final class ThreatGuardView implements FxView {
     private final VBox root = new VBox(12);
     private final Label titleLbl = FxKit.label("", "title");
     private final Label subtitleLbl = FxKit.label("", "subtitle");
+    private final Button apiKeyBtn = new Button("", FxIcons.icon("key", 13));
 
     // Segmented sub-tabs
     private final ToggleButton tabLinksBtn = new ToggleButton();
@@ -165,11 +166,16 @@ public final class ThreatGuardView implements FxView {
         tabScreenBtn.setOnAction(_ -> switchSubTab(1));
         tabFilesBtn.setOnAction(_ -> switchSubTab(2));
 
+        apiKeyBtn.setOnAction(_ -> GeminiApiKeyDialog.show(state, aiService, null));
+
         HBox segBar = new HBox(3, tabLinksBtn, tabScreenBtn, tabFilesBtn);
         segBar.getStyleClass().add("segmented");
         segBar.setAlignment(Pos.CENTER_RIGHT);
 
-        HBox header = new HBox(12, hdrLeft, FxKit.spacer(), segBar);
+        HBox headerRight = new HBox(8, apiKeyBtn, segBar);
+        headerRight.setAlignment(Pos.CENTER_RIGHT);
+
+        HBox header = new HBox(12, hdrLeft, FxKit.spacer(), headerRight);
         header.setAlignment(Pos.CENTER_LEFT);
 
         buildLinksSubView();
@@ -919,6 +925,7 @@ public final class ThreatGuardView implements FxView {
     public void refreshI18n() {
         titleLbl.setText(I18n.get("guard.title"));
         subtitleLbl.setText(I18n.get("guard.subtitle"));
+        apiKeyBtn.setText(I18n.get("ai.key.btn"));
         tabLinksBtn.setText(I18n.get("guard.tab.links"));
         tabScreenBtn.setText(I18n.get("guard.tab.screen"));
         tabFilesBtn.setText(I18n.get("guard.tab.files"));

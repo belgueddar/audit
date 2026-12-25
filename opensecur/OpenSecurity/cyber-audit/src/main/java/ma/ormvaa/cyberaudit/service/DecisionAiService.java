@@ -273,6 +273,37 @@ public final class DecisionAiService {
         }
     }
 
+    /** Queries the Python decision host for current Gemini API key status (never returns the raw secret). */
+    public Outcome getConfigStatus() {
+        ObjectNode req = MAPPER.createObjectNode();
+        req.put("action", "GET_CONFIG_STATUS");
+        return sendRequest(req);
+    }
+
+    /** Saves the Gemini API key (and optional model names) into the Python host's protected local store (DPAPI / 0600). */
+    public Outcome saveApiKey(String apiKey, String geminiModel, String decisionModel) {
+        if (apiKey == null || apiKey.isBlank()) {
+            return new Outcome(null, I18n.get("ai.key.error.empty"));
+        }
+        ObjectNode req = MAPPER.createObjectNode();
+        req.put("action", "SET_API_KEY");
+        req.put("apiKey", apiKey.trim());
+        if (geminiModel != null && !geminiModel.isBlank()) {
+            req.put("geminiModel", geminiModel.trim());
+        }
+        if (decisionModel != null && !decisionModel.isBlank()) {
+            req.put("decisionModel", decisionModel.trim());
+        }
+        return sendRequest(req);
+    }
+
+    /** Removes the stored Gemini API key from the Python host's local config file. */
+    public Outcome clearApiKey() {
+        ObjectNode req = MAPPER.createObjectNode();
+        req.put("action", "CLEAR_API_KEY");
+        return sendRequest(req);
+    }
+
     /** Cleanly closes the shared persistent Python decision host pipe on application shutdown. */
     public static void shutdownPersistentHost() {
         synchronized (PIPE_LOCK) {
