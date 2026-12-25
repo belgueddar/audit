@@ -27,8 +27,24 @@ class GuiElevationTest {
         assertTrue(command.contains("DISPLAY=:0.0"));
         assertTrue(command.contains("XAUTHORITY=/home/analyst/.Xauthority"));
         assertTrue(command.contains("XDG_RUNTIME_DIR=/run/user/1001"));
+        assertTrue(command.contains("GDK_BACKEND=x11"));
+        assertTrue(command.contains("NO_AT_BRIDGE=1"));
         assertFalse(command.stream().anyMatch(arg -> arg.startsWith("LD_PRELOAD=")));
         assertEquals("/opt/auditcraft/bin/AuditCraft", command.getLast());
+    }
+
+    @Test
+    void linuxPkexecDropsWaylandWhenDisplayPresentAndForwardsSafeReadyFile() {
+        List<String> command = GuiElevation.linuxPkexecCommand(
+                List.of("/opt/ormvaa-cyber-audit/bin/AuditCraft"),
+                Map.of(
+                        "DISPLAY", ":0",
+                        "WAYLAND_DISPLAY", "wayland-0",
+                        GuiElevation.READY_FILE_ENV, "/home/analyst/.ormvaa-audit/logs/ready.flag"));
+        assertTrue(command.contains("DISPLAY=:0"));
+        assertTrue(command.contains("GDK_BACKEND=x11"));
+        assertFalse(command.stream().anyMatch(arg -> arg.startsWith("WAYLAND_DISPLAY=")));
+        assertTrue(command.contains(GuiElevation.READY_FILE_ENV + "=/home/analyst/.ormvaa-audit/logs/ready.flag"));
     }
 
     @Test

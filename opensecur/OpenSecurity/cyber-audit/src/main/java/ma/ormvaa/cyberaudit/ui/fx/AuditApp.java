@@ -137,6 +137,7 @@ public final class AuditApp extends Application {
         refreshI18n();
         selectView(VIEW_POSTURE);
         stage.show();
+        GuiElevation.signalElevatedReady();
 
         state.loadInitialEndpointProfileAsync();
     }
@@ -337,13 +338,81 @@ public final class AuditApp extends Application {
         if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
             return;
         }
-        try {
-            GuiElevation.startRelaunch();
-            if (primaryStage != null) {
-                primaryStage.close();
+        elevateBtn.setDisable(true);
+        Thread.ofVirtual().name("gui-elevate-monitor").start(() -> {
+            GuiElevation.LaunchHandle handle = null;
+            try {
+                handle = GuiElevation.startRelaunchManaged();
+                Process proc = handle.process();
+                if (handle.readyFile() != null) {
+                    // Linux pkexec: wait until the elevated GUI signals readiness after stage.show(),
+                    // or pkexec/child exits early (e.g. cancelled or display error).
+                    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(120);
+                    while (System.nanoTime() < deadline) {
+                        if (GuiElevation.isElevatedReady(handle.readyFile())) {
+                            cleanupTemp(handle.readyFile());
+                            cleanupTemp(handle.logFile());
+                            Platform.runLater(() -> {
+                                if (primaryStage != null) {
+                                    primaryStage.close();
+                                }
+                            });
+                            return;
+                        }
+                        if (!proc.isAlive()) {
+                            int code = proc.exitValue();
+                            String detail = GuiElevation.readDiagnosticTail(handle.logFile());
+                            cleanupTemp(handle.readyFile());
+                            cleanupTemp(handle.logFile());
+                            String reason = (detail != null && !detail.isBlank())
+                                    ? detail
+                                    : ("exit " + code);
+                            Platform.runLater(() -> {
+                                elevateBtn.setDisable(false);
+                                if (code != 126) {
+                                    state.toast(I18n.get("cli.elevate.failed", reason));
+                                }
+                            });
+                            return;
+                        }
+                        Thread.sleep(200);
+                    }
+                    cleanupTemp(handle.readyFile());
+                    Platform.runLater(() -> elevateBtn.setDisable(false));
+                } else {
+                    // Windows Start-Process -Verb RunAs returns immediately once UAC completes.
+                    boolean done = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+                    int code = done ? proc.exitValue() : -1;
+                    Platform.runLater(() -> {
+                        if (code == 0) {
+                            if (primaryStage != null) {
+                                primaryStage.close();
+                            }
+                        } else {
+                            elevateBtn.setDisable(false);
+                            state.toast(I18n.get("cli.elevate.failed", "UAC exit " + code));
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                if (handle != null) {
+                    cleanupTemp(handle.readyFile());
+                    cleanupTemp(handle.logFile());
+                }
+                Platform.runLater(() -> {
+                    elevateBtn.setDisable(false);
+                    state.toast(I18n.get("cli.elevate.failed", e.getMessage()));
+                });
             }
-        } catch (Exception e) {
-            state.toast(I18n.get("cli.elevate.failed", e.getMessage()));
+        });
+    }
+
+    private static void cleanupTemp(java.nio.file.Path path) {
+        if (path != null) {
+            try {
+                java.nio.file.Files.deleteIfExists(path);
+            } catch (Exception ignored) {
+            }
         }
     }
 
