@@ -111,15 +111,13 @@ public final class GuiElevation {
     }
 
     static boolean isSafeAbsolutePath(String value) {
-        if (value == null || value.isBlank() || value.indexOf('\0') >= 0 || value.contains("..")) {
+        if (value == null || value.isBlank() || value.indexOf('\0') >= 0 || value.contains("..")
+                || value.indexOf('\\') >= 0) {
             return false;
         }
-        try {
-            Path path = Path.of(value).normalize();
-            return path.isAbsolute() && !path.toString().contains("..");
-        } catch (Exception e) {
-            return false;
-        }
+        // Linux GUI elevation always forwards POSIX paths. Path.isAbsolute() is false for
+        // "/home/..." when these unit tests run on Windows CI.
+        return value.startsWith("/") && !value.startsWith("//");
     }
 
     public static Process startRelaunch() throws Exception {

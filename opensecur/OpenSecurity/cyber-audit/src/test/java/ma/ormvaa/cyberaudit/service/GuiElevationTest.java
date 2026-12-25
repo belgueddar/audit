@@ -40,6 +40,8 @@ class GuiElevationTest {
         assertFalse(sanitized.containsKey("DISPLAY"));
         assertFalse(sanitized.containsKey("XAUTHORITY"));
         assertEquals("wayland-0", sanitized.get("WAYLAND_DISPLAY"));
+        assertTrue(GuiElevation.isSafeAbsolutePath("/home/analyst/.Xauthority"));
+        assertFalse(GuiElevation.isSafeAbsolutePath("C:\\Users\\analyst\\.Xauthority"));
     }
 
     @Test
