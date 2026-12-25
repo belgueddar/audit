@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "AuditCraft Companion"
+  },
+  "extDesc": {
+    "message": "Chrome MV3 Companion for AuditCraft (Java 25 Native Messaging Host) — CIS v8 & DGSSI endpoint hygiene."
+  },
+  "possibleRiskTitle": {
+    "message": "AuditCraft security reminder"
+  },
+  "possibleRiskMessage": {
+    "message": "Gemini flagged a possible risk on the monitored tab. Review the AuditCraft side panel."
+  }
+}

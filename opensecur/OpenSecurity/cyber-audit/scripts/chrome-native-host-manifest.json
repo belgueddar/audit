@@ -1,0 +1,9 @@
+{
+  "name": "ma.ormvaa.cyberaudit.host",
+  "description": "AuditCraft Chrome Native Messaging Host (Linux)",
+  "path": "/opt/ormvaa-cyber-audit/bin/ormvaa-native-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

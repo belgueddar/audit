@@ -1,0 +1,15 @@
+Windows Registry Editor Version 5.00
+
+; Enterprise managed policy template for AuditCraft Companion (Google Chrome & Microsoft Edge).
+; Replace <32-CHAR-EXTENSION-ID> with your deployed 32-character extension ID before importing.
+; Sets chrome.storage.managed.disableAiMonitor = true (enterprise kill switch for AI tab monitoring).
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\<32-CHAR-EXTENSION-ID>\policy]
+"disableAiMonitor"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge\3rdparty\extensions\<32-CHAR-EXTENSION-ID>\policy]
+"disableAiMonitor"=dword:00000001
+
+; Optional: Force-install the signed extension from Chrome Web Store / internal CRX server.
+; [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist]
+; "1"="<32-CHAR-EXTENSION-ID>;https://clients2.google.com/service/update2/crx"

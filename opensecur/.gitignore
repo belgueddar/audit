@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+coverage/
+target/
+.aistudio/
+public/assets/aistudio/
+.DS_Store
+Thumbs.db
+*.log
+__pycache__/
+*.pyc
+.env*
+!.env.example

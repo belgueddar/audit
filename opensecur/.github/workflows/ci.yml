@@ -1,0 +1,263 @@
+name: AuditCraft CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  java-audit-engine:
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Java 25 LTS
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: OpenSecurity/cyber-audit/pom.xml
+      - name: Build jpackage-input assembly, CycloneDX SBOM, and run JUnit 6 tests
+        working-directory: OpenSecurity/cyber-audit
+        run: mvn -B verify
+      - name: Scan Java CycloneDX SBOM against OSV vulnerability database
+        if: runner.os == 'Linux'
+        working-directory: OpenSecurity/cyber-audit
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, sys, urllib.request
+          bom = json.load(open("target/bom.json", encoding="utf-8"))
+          comps = [c for c in bom.get("components", []) if c.get("group") and c.get("name") and c.get("version")]
+          assert comps, "CycloneDX SBOM contained no Maven components"
+          queries = [
+              {"package": {"ecosystem": "Maven", "name": f"{c['group']}:{c['name']}"}, "version": c["version"]}
+              for c in comps
+          ]
+          req = urllib.request.Request(
+              "https://api.osv.dev/v1/querybatch",
+              data=json.dumps({"queries": queries}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              results = json.loads(resp.read().decode("utf-8")).get("results", [])
+          assert len(results) == len(comps), f"OSV response mismatch: {len(results)} != {len(comps)}"
+          hits = []
+          for comp, res in zip(comps, results):
+              vulns = [v.get("id") for v in res.get("vulns", []) if v.get("id")]
+              if vulns:
+                  hits.append(f"{comp['group']}:{comp['name']}@{comp['version']} -> {', '.join(vulns)}")
+          if hits:
+              print("Vulnerable Maven dependencies detected via OSV:\n  " + "\n  ".join(hits), file=sys.stderr)
+              sys.exit(1)
+          print(f"OSV Maven SBOM scan clean across {len(comps)} direct/transitive components.")
+          PY
+      - name: Smoke test packaged executable JAR CLI (--help and --scan json/html/sarif)
+        working-directory: OpenSecurity/cyber-audit
+        shell: bash
+        run: |
+          JAR="target/jpackage-input/ormvaa-cyber-audit-2.1.0.jar"
+          java --enable-native-access=ALL-UNNAMED -jar "$JAR" --help
+          mkdir -p target/ci-smoke
+          for fmt in json html sarif; do
+            set +e
+            java --enable-native-access=ALL-UNNAMED -jar "$JAR" --scan --format "$fmt" --out "target/ci-smoke/report.$fmt" --locale en
+            rc=$?
+            set -e
+            if [[ "$rc" -ne 0 && "$rc" -ne 3 ]]; then
+              echo "CLI scan failed with exit $rc" >&2
+              exit "$rc"
+            fi
+            test -s "target/ci-smoke/report.$fmt"
+            java --enable-native-access=ALL-UNNAMED -jar "$JAR" --verify "target/ci-smoke/report.$fmt"
+          done
+      - name: Build jlink + jpackage app-image and smoke test CLI + Native Messaging host binary framing
+        working-directory: OpenSecurity/cyber-audit
+        shell: bash
+        run: |
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            cmd //c scripts\\build-jpackage.bat app-image
+            CLI_BIN="target/jpackage-output/AuditCraft/auditcraft-cli.exe"
+            HOST_BIN="target/jpackage-output/AuditCraft/ormvaa-native-host.exe"
+            PYTHON_BIN="python"
+          else
+            bash ./scripts/build-jpackage.sh app-image
+            CLI_BIN="target/jpackage-output/AuditCraft/bin/AuditCraft"
+            HOST_BIN="target/jpackage-output/AuditCraft/bin/ormvaa-native-host"
+            PYTHON_BIN="python3"
+          fi
+          HELP_OUT="$("$CLI_BIN" --help)"
+          test -n "$HELP_OUT"
+          set +e
+          "$CLI_BIN" --scan --format json --out target/ci-smoke/jpackage-report.json --locale en
+          rc=$?
+          set -e
+          if [[ "$rc" -ne 0 && "$rc" -ne 3 ]]; then
+            echo "jpackage CLI scan failed with exit $rc" >&2
+            exit "$rc"
+          fi
+          test -s target/ci-smoke/jpackage-report.json
+          python3 - <<'PY'
+          import json
+          report = json.load(open("target/ci-smoke/jpackage-report.json", encoding="utf-8"))
+          assert report.get("sha256Checksum") and report.get("signature") and report.get("signerPublicKey"), report.keys()
+          print("signed report fields present")
+          PY
+          if [[ "${RUNNER_OS}" != "Windows" && -z "${DISPLAY:-}" ]]; then
+            set +e
+            GUI_OUT="$("$CLI_BIN" 2>&1)"
+            GUI_RC=$?
+            set -e
+            echo "$GUI_OUT"
+            if [[ "$GUI_RC" -ne 2 ]] || ! grep -q "Headless environment detected" <<<"$GUI_OUT"; then
+              echo "Headless GUI class-load smoke failed (exit $GUI_RC)" >&2
+              exit 1
+            fi
+          fi
+          "$PYTHON_BIN" - "$HOST_BIN" <<'PY'
+          import json, struct, subprocess, sys
+          req = b'{"action":"PING","locale":"fr"}'
+          proc = subprocess.run(
+              [sys.argv[1]],
+              input=struct.pack("<I", len(req)) + req,
+              capture_output=True,
+              timeout=30,
+          )
+          assert proc.returncode == 0, f"rc={proc.returncode} stderr={proc.stderr!r}"
+          assert len(proc.stdout) >= 4, f"short stdout={proc.stdout!r} stderr={proc.stderr!r}"
+          length = struct.unpack("<I", proc.stdout[:4])[0]
+          assert length == len(proc.stdout) - 4, f"framing mismatch: header={length} actual={len(proc.stdout)-4}"
+          body = json.loads(proc.stdout[4:4 + length].decode("utf-8"))
+          assert body.get("ok") is True and body.get("payload", {}).get("status") == "PONG", body
+          print("jpackage ormvaa-native-host PING OK:", body["payload"])
+          PY
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            JAVA_BIN="target/jpackage-output/AuditCraft/runtime/bin/java.exe"
+          else
+            JAVA_BIN="target/jpackage-output/AuditCraft/lib/runtime/bin/java"
+          fi
+          MODULES_OUT="$("$JAVA_BIN" --list-modules)"
+          echo "$MODULES_OUT" | grep -q "javafx.controls" || {
+            echo "Packaged runtime is missing javafx.controls" >&2
+            echo "$MODULES_OUT" >&2
+            exit 1
+          }
+      - name: Syntax check PowerShell installer scripts on Windows
+        if: runner.os == 'Windows'
+        working-directory: OpenSecurity/cyber-audit
+        shell: pwsh
+        run: |
+          $scripts = Get-ChildItem -Path scripts -Filter *.ps1
+          foreach ($s in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors -and $errors.Count -gt 0) {
+              throw "PowerShell syntax error in $($s.Name): $($errors[0].Message)"
+            }
+          }
+
+  python-decision-host:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+      - name: Run Decision Host unit tests
+        working-directory: OpenSecurity/cyber-audit/scripts/python
+        run: python -m unittest discover -v
+      - name: Smoke test Linux Decision host user-scope installer, -I isolation, & uninstall
+        if: runner.os == 'Linux'
+        working-directory: OpenSecurity/cyber-audit
+        shell: bash
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          mkdir -p "$TMP_HOME/poison"
+          printf 'raise RuntimeError("PYTHONPATH hijack succeeded")\n' > "$TMP_HOME/poison/json.py"
+          HOME="$TMP_HOME" bash ./scripts/install-decision-native-host.sh aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa user
+          python3 - "$TMP_HOME/.local/bin/opencyber-decision-host" "$TMP_HOME/poison" <<'PY'
+          import json, os, struct, subprocess, sys
+          req = b'{"action":"PING"}'
+          env = os.environ.copy()
+          env["PYTHONPATH"] = sys.argv[2]
+          proc = subprocess.run(
+              [sys.argv[1]],
+              input=struct.pack("<I", len(req)) + req,
+              env=env,
+              capture_output=True,
+              timeout=15,
+          )
+          assert proc.returncode == 0, proc.stderr
+          length = struct.unpack("<I", proc.stdout[:4])[0]
+          assert length == len(proc.stdout) - 4
+          body = json.loads(proc.stdout[4:4 + length].decode("utf-8"))
+          assert body["ok"] is True and body["payload"]["status"] == "PONG", body
+          PY
+          HOME="$TMP_HOME" bash ./scripts/install-decision-native-host.sh --uninstall user
+          test ! -e "$TMP_HOME/.local/bin/opencyber-decision-host"
+          test ! -e "$TMP_HOME/.config/google-chrome/NativeMessagingHosts/ma.ormvaa.cyberaudit.decision.json"
+      - name: Smoke test Windows Decision host installer, -I isolation, DPAPI verification, & uninstall
+        if: runner.os == 'Windows'
+        working-directory: OpenSecurity/cyber-audit
+        shell: pwsh
+        run: |
+          $poison = Join-Path $env:TEMP "opencyber-py-poison"
+          New-Item -ItemType Directory -Force -Path $poison | Out-Null
+          Set-Content -LiteralPath (Join-Path $poison "json.py") -Value 'raise RuntimeError("PYTHONPATH hijack succeeded")' -Encoding ASCII
+          $env:PYTHONPATH = $poison
+          try {
+            $sec = ConvertTo-SecureString "ci-test-gemini-key" -AsPlainText -Force
+            .\scripts\install-decision-native-host.ps1 -ExtensionId aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -GeminiApiKey $sec
+            .\scripts\install-decision-native-host.ps1 -Uninstall -RemoveUserConfig
+            if (Test-Path "HKCU:\Software\Google\Chrome\NativeMessagingHosts\ma.ormvaa.cyberaudit.decision") {
+              throw "Uninstall left Chrome NativeMessagingHosts key behind."
+            }
+          } finally {
+            Remove-Item Env:\PYTHONPATH -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $poison -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+  extension-and-workbench:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: OpenSecurity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Install Node dependencies
+        run: |
+          test -s package-lock.json
+          npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run sync:release:check
+      - run: npm run test
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run package:extension
+      - name: Syntax check extension scripts and Linux shell installers
+        run: |
+          for f in extension/background/service-worker.js extension/background/monitoringPolicy.js extension/popup/popup.js extension/sidepanel/sidepanel.js; do
+            node --check "$f"
+          done
+          for f in cyber-audit/scripts/install-native-host.sh cyber-audit/scripts/install-decision-native-host.sh cyber-audit/scripts/build-jpackage.sh; do
+            bash -n "$f"
+          done

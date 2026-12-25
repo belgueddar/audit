@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Compagnon AuditCraft"
+  },
+  "extDesc": {
+    "message": "Extension Chrome MV3 pour AuditCraft (Hôte Natif Java 25) — Hygiène cyber CIS v8 & DGSSI."
+  },
+  "possibleRiskTitle": {
+    "message": "Rappel de sécurité AuditCraft"
+  },
+  "possibleRiskMessage": {
+    "message": "Gemini a signalé un risque potentiel dans l'onglet surveillé. Consultez le panneau latéral AuditCraft."
+  }
+}

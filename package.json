@@ -1,0 +1,18 @@
+{
+  "name": "auditcraft-root-workspace",
+  "private": true,
+  "version": "2.1.0",
+  "type": "module",
+  "scripts": {
+    "postinstall": "npm --prefix opensecur/OpenSecurity install",
+    "dev": "npm --prefix opensecur/OpenSecurity run dev",
+    "dev:expose": "npm --prefix opensecur/OpenSecurity run dev:expose",
+    "build": "npm --prefix opensecur/OpenSecurity run build",
+    "preview": "npm --prefix opensecur/OpenSecurity run preview",
+    "lint": "npm --prefix opensecur/OpenSecurity run lint",
+    "test": "npm --prefix opensecur/OpenSecurity run test",
+    "sync:release": "npm --prefix opensecur/OpenSecurity run sync:release",
+    "sync:release:check": "npm --prefix opensecur/OpenSecurity run sync:release:check",
+    "package:extension": "npm --prefix opensecur/OpenSecurity run package:extension"
+  }
+}

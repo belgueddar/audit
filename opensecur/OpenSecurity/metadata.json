@@ -1,0 +1,5 @@
+{
+  "name": "OpenCyber v2.1.0 — Endpoint Cyber-Hygiene & Chrome MV3 Workbench",
+  "description": "Engineering release workbench for OpenCyber v2.1.0 (Java 25 LTS CIS Controls v8 & DGSSI endpoint auditor, interactive Chrome MV3 Native Messaging 4-byte LE simulator, and downloadable v2.1.0 release bundles).",
+  "requestFramePermissions": []
+}

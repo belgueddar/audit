@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "disableAiMonitor": {
+      "title": "Disable AI tab monitor",
+      "description": "When true, disables Gemini screenshot monitoring in the AuditCraft Chrome extension.",
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuditCraft</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="AuditCraft" width="24" height="24" />
+        <div>
+          <h1 id="hdrTitle">AuditCraft</h1>
+          <p id="hdrSub">CIS v8 &amp; DGSSI Native Host Companion</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="langBtn" type="button" class="btn-ghost">FR | EN</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="audit" id="tabAudit">Audit</button>
+      <button type="button" class="tab" data-tab="commands" id="tabCommands">Commands</button>
+      <button type="button" class="tab" data-tab="extensions" id="tabExtensions">Extensions</button>
+      <button type="button" class="tab" data-tab="monitor" id="tabMonitor">AI Monitor</button>
+      <button type="button" class="tab" data-tab="setup" id="tabSetup">Native Host</button>
+    </nav>
+
+    <main class="content">
+      <section id="panel-audit" class="panel active">
+        <div class="status-bar" id="hostStatusBar">
+          <span id="hostStatusText">Checking native host ma.ormvaa.cyberaudit.host...</span>
+          <button id="pingBtn" type="button" class="btn-secondary">Ping Host</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <span class="kpi-label" id="lblScore">Compliance Score</span>
+            <strong class="kpi-value tabular" id="valScore">— / 100</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" id="lblRisk">Risk Level</span>
+            <strong class="kpi-value" id="valRisk">—</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" id="lblPriv">Privilege Mode</span>
+            <strong class="kpi-value" id="valPriv">—</strong>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="runAuditBtn" type="button" class="btn-primary">Run Endpoint Audit</button>
+          <button id="fingerprintBtn" type="button" class="btn-secondary">Hardware Profile</button>
+        </div>
+
+        <div id="auditErrorBox" class="alert hidden"></div>
+        <div id="rulesContainer" class="rules-list"></div>
+      </section>
+
+      <section id="panel-commands" class="panel">
+        <div class="action-row">
+          <button id="loadCmdsBtn" type="button" class="btn-secondary">Load 20 Commands</button>
+          <select id="cmdSelect" aria-label="Allowlisted Command"></select>
+          <button id="runCmdBtn" type="button" class="btn-primary">Run</button>
+        </div>
+        <pre id="cmdOutput" class="terminal">Select a command and click Run.</pre>
+      </section>
+
+      <section id="panel-extensions" class="panel">
+        <div class="action-row">
+          <button id="chromeAuditBtn" type="button" class="btn-primary">Audit Chrome Extensions</button>
+          <button id="diskAuditBtn" type="button" class="btn-secondary">On-Disk All Browsers</button>
+        </div>
+        <div id="extSummary" class="muted"></div>
+        <div id="extList" class="rules-list"></div>
+      </section>
+
+      <section id="panel-monitor" class="panel">
+        <div class="card">
+          <h2 id="monitorTitle">Gemini tab monitor</h2>
+          <p class="muted" id="monitorDisclosure">
+            During an active session (max 15 min), changed screenshots of the consented tab origin are sent to Google Gemini every five seconds.
+            Chrome grants temporary &lt;all_urls&gt; capture permission (required by Chromium's captureVisibleTab API), while AuditCraft restricts capture in software strictly to the consented tab and origin and pauses on all other sites.
+            AuditCraft never saves screenshots, and stopping or closing this panel immediately revokes the temporary host permission. This visual check is advisory only.
+          </p>
+          <label class="consent-row" for="monitorConsent">
+            <input id="monitorConsent" type="checkbox" />
+            <span id="monitorConsentText">I understand and consent to sending active-tab screenshots to Google Gemini during this session.</span>
+          </label>
+          <div class="action-row monitor-actions">
+            <button id="startMonitorBtn" type="button" class="btn-primary" disabled>Start monitoring</button>
+            <button id="stopMonitorBtn" type="button" class="btn-secondary hidden">Stop</button>
+          </div>
+          <p id="monitorStatus" class="muted" role="status" aria-live="polite">Monitoring is off.</p>
+          <div id="monitorError" class="alert hidden" role="alert"></div>
+        </div>
+        <div id="monitorFindings" class="rules-list"></div>
+      </section>
+
+      <section id="panel-setup" class="panel">
+        <div class="card">
+          <h2 id="setupTitle">Native Messaging Origin</h2>
+          <p class="muted" id="setupDesc">Add this origin to your OS Native Messaging manifest so Chrome authorizes communication with ormvaa-native-host:</p>
+          <code id="originCode" class="code-block">chrome-extension://...</code>
+          <button id="copyOriginBtn" type="button" class="btn-secondary">Copy Allowed Origin</button>
+        </div>
+        <div class="card">
+          <h3>Host Identifier</h3>
+          <code class="code-block">ma.ormvaa.cyberaudit.host</code>
+        </div>
+        <div class="card">
+          <h3>Python Decision Host</h3>
+          <code class="code-block">ma.ormvaa.cyberaudit.decision</code>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

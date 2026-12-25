@@ -1,0 +1,30 @@
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+
+# Java & Logs
+*.class
+*.log
+hs_err_pid*
+replay_pid*
+.ormvaa-audit/
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Packaging output
+dist/
+jpackage-output/
+*.exe
+*.msi
+*.deb
+*.rpm
+

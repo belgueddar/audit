@@ -1,0 +1,9 @@
+{
+  "name": "ma.ormvaa.cyberaudit.host",
+  "description": "AuditCraft Chrome Native Messaging Host (Windows Console Launcher)",
+  "path": "C:\\Program Files\\AuditCraft\\ormvaa-native-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

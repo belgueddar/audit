@@ -1,0 +1,21 @@
+{
+  "name": "auditcraft-workbench-workspace",
+  "private": true,
+  "version": "2.1.0",
+  "type": "module",
+  "scripts": {
+    "postinstall": "npm --prefix OpenSecurity install",
+    "dev": "npm --prefix OpenSecurity run dev",
+    "dev:expose": "npm --prefix OpenSecurity run dev:expose",
+    "build": "npm --prefix OpenSecurity run build",
+    "preview": "npm --prefix OpenSecurity run preview",
+    "lint": "npm --prefix OpenSecurity run lint",
+    "test": "npm --prefix OpenSecurity run test",
+    "test:extension": "npm --prefix OpenSecurity run test:extension",
+    "test:zip": "npm --prefix OpenSecurity run test:zip",
+    "test:sim": "npm --prefix OpenSecurity run test:sim",
+    "sync:release": "npm --prefix OpenSecurity run sync:release",
+    "sync:release:check": "npm --prefix OpenSecurity run sync:release:check",
+    "package:extension": "npm --prefix OpenSecurity run package:extension"
+  }
+}

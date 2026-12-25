@@ -1,0 +1,12 @@
+{
+  "ExtensionInstallForcelist": [
+    "<32-CHAR-EXTENSION-ID>;https://clients2.google.com/service/update2/crx"
+  ],
+  "3rdparty": {
+    "extensions": {
+      "<32-CHAR-EXTENSION-ID>": {
+        "disableAiMonitor": true
+      }
+    }
+  }
+}

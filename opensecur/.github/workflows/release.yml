@@ -1,0 +1,171 @@
+name: AuditCraft Signed Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.1.0)'
+        required: true
+        default: 'v2.1.0'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-linux:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Set up Java 25 LTS
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: OpenSecurity/cyber-audit/pom.xml
+      - name: Install Linux packaging tools (rpm / dpkg-deb / fakeroot)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm fakeroot
+      - name: Build Linux app-image, deb, and rpm packages
+        working-directory: OpenSecurity/cyber-audit
+        run: |
+          bash ./scripts/build-jpackage.sh all
+          mkdir -p target/release-artifacts
+          tar -C target/jpackage-output -czf target/release-artifacts/auditcraft-linux-x64-app-image.tar.gz AuditCraft
+          compgen -G "target/jpackage-output/*.deb" >/dev/null
+          compgen -G "target/jpackage-output/*.rpm" >/dev/null
+          cp target/jpackage-output/*.deb target/release-artifacts/
+          cp target/jpackage-output/*.rpm target/release-artifacts/
+          cp target/bom.json target/release-artifacts/auditcraft-cyclonedx-sbom.json
+          target/jpackage-output/AuditCraft/lib/runtime/bin/java --list-modules | grep -q javafx.controls
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-linux
+          path: OpenSecurity/cyber-audit/target/release-artifacts/*
+          if-no-files-found: error
+
+  build-windows:
+    timeout-minutes: 35
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Set up Java 25 LTS
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: OpenSecurity/cyber-audit/pom.xml
+      - name: Build Windows EXE & MSI installers (with optional Authenticode signing)
+        working-directory: OpenSecurity/cyber-audit
+        shell: pwsh
+        env:
+          SIGNTOOL_PFX_B64: ${{ secrets.SIGNTOOL_PFX_B64 }}
+          SIGNTOOL_PASS: ${{ secrets.SIGNTOOL_PASS }}
+          SIGNTOOL_SHA1: ${{ secrets.SIGNTOOL_SHA1 }}
+          BUILD_MSI: '1'
+        run: |
+          $tempPfx = $null
+          try {
+            if ($env:SIGNTOOL_PFX_B64) {
+              $tempPfx = Join-Path $env:RUNNER_TEMP "auditcraft-codesign.pfx"
+              [IO.File]::WriteAllBytes($tempPfx, [Convert]::FromBase64String($env:SIGNTOOL_PFX_B64))
+              $env:SIGNTOOL_PFX = $tempPfx
+            }
+            & cmd /c scripts\build-jpackage.bat exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            New-Item -ItemType Directory -Force -Path target\release-artifacts | Out-Null
+            Get-ChildItem target\jpackage-output -Include *.exe,*.msi -Recurse | Copy-Item -Destination target\release-artifacts\
+          } finally {
+            if ($tempPfx -and (Test-Path -LiteralPath $tempPfx)) {
+              Remove-Item -LiteralPath $tempPfx -Force -ErrorAction SilentlyContinue
+            }
+          }
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-windows
+          path: OpenSecurity/cyber-audit/target/release-artifacts/*
+          if-no-files-found: error
+
+  build-extension:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: OpenSecurity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Install Node dependencies
+        run: |
+          test -s package-lock.json
+          npm ci
+      - run: npm run sync:release:check
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run package:extension
+      - name: Upload Chrome MV3 extension archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-extension
+          path: OpenSecurity/dist/auditcraft-chrome-mv3-extension-*.zip
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-linux, build-windows, build-extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Download all release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release-bundle
+          merge-multiple: true
+      - name: Generate SHA-256 checksums and optional GPG signature
+        working-directory: release-bundle
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
+            printf '%s\n' "${GPG_PRIVATE_KEY}" | gpg --batch --import
+            KEY_FP="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+            gpg --batch --yes --pinentry-mode loopback --passphrase "${GPG_PASSPHRASE:-}" \
+              --local-user "${KEY_FP}" --armor --detach-sign SHA256SUMS.txt
+          fi
+      - name: Generate SLSA build provenance attestations
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: 'release-bundle/*'
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release create "${RELEASE_TAG}" release-bundle/* \
+            --repo "${{ github.repository }}" \
+            --verify-tag \
+            --title "AuditCraft ${RELEASE_TAG}" \
+            --generate-notes
