@@ -78,14 +78,38 @@ jobs:
           BUILD_MSI: '1'
         run: |
           $tempPfx = $null
+          $buildLog = Join-Path $env:RUNNER_TEMP "win-jpackage-build.log"
           try {
+            foreach ($wixCandidate in @(
+              $(if ($env:WIX) { Join-Path $env:WIX "bin" }),
+              "C:\Program Files (x86)\WiX Toolset v3.14\bin",
+              "C:\Program Files (x86)\WiX Toolset v3.11\bin"
+            )) {
+              if ($wixCandidate -and (Test-Path -LiteralPath (Join-Path $wixCandidate "candle.exe"))) {
+                $env:PATH = "$wixCandidate;$env:PATH"
+                break
+              }
+            }
             if ($env:SIGNTOOL_PFX_B64) {
               $tempPfx = Join-Path $env:RUNNER_TEMP "auditcraft-codesign.pfx"
               [IO.File]::WriteAllBytes($tempPfx, [Convert]::FromBase64String($env:SIGNTOOL_PFX_B64))
               $env:SIGNTOOL_PFX = $tempPfx
             }
-            & cmd /c scripts\build-jpackage.bat exe
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              & cmd /c scripts\build-jpackage.bat exe 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog
+              $buildExit = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+            if ($buildExit -ne 0) {
+              if (Test-Path -LiteralPath $buildLog) {
+                $tail = (Get-Content -LiteralPath $buildLog -Tail 30) -join " | "
+                Write-Host "::error::Windows jpackage build failed (exit $buildExit): $tail"
+              }
+              exit $buildExit
+            }
             New-Item -ItemType Directory -Force -Path target\release-artifacts | Out-Null
             Get-ChildItem target\jpackage-output -Include *.exe,*.msi -Recurse | Copy-Item -Destination target\release-artifacts\
           } finally {
