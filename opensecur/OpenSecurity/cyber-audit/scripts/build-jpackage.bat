@@ -62,7 +62,9 @@ if not exist "%JMODS_CACHE%\javafx.controls.jmod" (
   echo Fetching OpenJFX jmods...
   powershell -NoProfile -Command "Invoke-WebRequest -Uri 'https://download2.gluonhq.com/openjfx/%OPENJFX_VERSION%/openjfx-%OPENJFX_VERSION%_windows-x64_bin-jmods.zip' -OutFile '%JMODS_ZIP%'"
   if errorlevel 1 (popd & exit /b 1)
-  powershell -NoProfile -Command "Expand-Archive -Force '%JMODS_ZIP%' '%TARGET_DIR%\openjfx-jmods\extract-windows'"
+  if exist "%TARGET_DIR%\openjfx-jmods\extract-windows" rmdir /s /q "%TARGET_DIR%\openjfx-jmods\extract-windows"
+  powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('%JMODS_ZIP%', '%TARGET_DIR%\openjfx-jmods\extract-windows')"
+  if errorlevel 1 (popd & exit /b 1)
   for /r "%TARGET_DIR%\openjfx-jmods\extract-windows" %%F in (javafx.controls.jmod) do copy /y "%%~dpF*.jmod" "%JMODS_CACHE%\" >nul
 )
 if not exist "%JMODS_CACHE%\javafx.controls.jmod" (
